@@ -311,7 +311,6 @@ table.log tbody tr:hover { background: var(--surface2); }
 .hero h1 { margin-top: 0; }
 /* footer */
 .foot-in { grid-template-columns: 1fr; row-gap: 16px; text-align: center; justify-items: center; }
-.foot-copy { width: 100%; }
-.foot-copy { grid-column: 1 / -1; margin: 0; padding-top: 16px; border-top: 1px solid var(--line); }
+.foot-copy { grid-column: 1 / -1; margin: 0; }
 @media (max-width: 760px) { .foot-in { grid-template-columns: 1fr; } }
 main:focus, main:focus-visible { outline: none; }
