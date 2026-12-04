@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SentinelAI · Explainable, privacy-preserving CCTV safety monitor</title>
+  <meta name="description" content="SentinelAI: AI violence detection for CCTV that hides faces, explains its alerts and leaves the final decision to a person. Final Year Design Project, Daffodil International University.">
+  <meta name="theme-color" content="#1F2A44">
+  <meta property="og:title" content="SentinelAI · CCTV safety monitor">
+  <meta property="og:description" content="Detects violence on CCTV, hides people's faces, and tells the operator what to do. Decision support only.">
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="assets/styles.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="nav" role="banner">
+    <div class="nav-in">
+      <a class="brand" href="#/" aria-label="SentinelAI home">
+        <span class="logo" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="22" height="22"><path d="M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5l-8-3Z" fill="#fff" opacity=".95"/><path d="M12 6.2v12.6c2.9-1.4 5-4.5 5-7.8V7.6l-5-1.4Z" fill="#9FA8DA"/></svg>
+        </span>
+        <span class="brand-t">SentinelAI</span>
+      </a>
+      <button class="menu-btn" id="menuBtn" aria-expanded="false" aria-controls="navLinks" aria-label="Open menu">
+        <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      </button>
+      <nav id="navLinks" class="links" aria-label="Main">
+        <a href="#/" data-route="home">Home</a>
+        <a href="#/dashboard" data-route="dashboard">Live demo</a>
+        <a href="#/how" data-route="how">How it works</a>
+        <a href="#/privacy" data-route="privacy">Privacy</a>
+        <a href="#/results" data-route="results">Results</a>
+        <a href="#/about" data-route="about">About</a>
+        <a class="btn btn-sm btn-primary nav-cta" href="#/dashboard">Open dashboard</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main" tabindex="-1"></main>
+
+  <footer class="foot">
+    <div class="foot-in">
+      <div>
+        <div class="foot-brand">SentinelAI</div>
+        <p class="muted">Final Year Design Project · Department of CSE · Daffodil International University · 2026</p>
+      </div>
+      <p class="muted small foot-note"><b>Decision support only.</b> SentinelAI suggests; a trained person checks the camera and makes the final call. It does not identify anyone. The heavy AI runs offline on the site's own computer; this website shows results computed by the SentinelAI models.</p>
+    </div>
+  </footer>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script src="assets/data.js"></script>
+  <script src="assets/app.js"></script>
+</body>
+</html>
