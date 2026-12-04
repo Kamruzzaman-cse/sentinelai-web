@@ -310,10 +310,7 @@ table.log tbody tr:hover { background: var(--surface2); }
 .hero { padding: 56px 0 92px; }
 .hero h1 { margin-top: 0; }
 /* footer */
-.foot-in { grid-template-columns: 1fr auto; align-items: center; row-gap: 16px; }
-.foot-links { display: flex; gap: 22px; flex-wrap: wrap; }
-.foot-links a { color: var(--muted); text-decoration: none; font-weight: 500; font-size: .95rem; }
-.foot-links a:hover { color: var(--accent); }
+.foot-in { grid-template-columns: 1fr; row-gap: 16px; }
 .foot-copy { grid-column: 1 / -1; margin: 0; padding-top: 16px; border-top: 1px solid var(--line); }
 @media (max-width: 760px) { .foot-in { grid-template-columns: 1fr; } }
 main:focus, main:focus-visible { outline: none; }
