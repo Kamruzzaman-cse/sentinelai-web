@@ -16,11 +16,31 @@
   const mmss = (t) => { t = Math.max(0, Math.round(+t)); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`; };
 
   const LV = {
-    GREEN: { icon: "✔", word: "Normal", todo: "No action needed.", bar: "#43A047", bg: "#E8F5E9", fg: "#1B5E20" },
-    YELLOW: { icon: "▲", word: "Check", todo: "Review this clip when possible.", bar: "#F9A825", bg: "#FFF8E1", fg: "#7A4F01" },
-    RED: { icon: "■", word: "Act now", todo: "Look at the camera now and inform security.", bar: "#E53935", bg: "#FDECEA", fg: "#8E1B12" }
+    GREEN: { icon: "✔", word: "Normal", todo: "No action needed.", bar: "#43A047", bg: "var(--g-bg)", fg: "var(--g-fg)" },
+    YELLOW: { icon: "▲", word: "Check", todo: "Review this clip when possible.", bar: "#F9A825", bg: "var(--y-bg)", fg: "var(--y-fg)" },
+    RED: { icon: "■", word: "Act now", todo: "Look at the camera now and inform security.", bar: "#E53935", bg: "var(--r-bg)", fg: "var(--r-fg)" }
   };
   const ORDER = { GREEN: 0, YELLOW: 1, RED: 2 };
+  const store = {
+    get(k, d) { try { const v = localStorage.getItem("sentinel." + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
+    set(k, v) { try { localStorage.setItem("sentinel." + k, JSON.stringify(v)); } catch (e) { /* storage blocked: keep in memory */ } }
+  };
+  const PRESETS = [
+    { id: "few", name: "Fewer alarms", sub: "0.70 / 0.95", yellow: 0.70, red: 0.95 },
+    { id: "bal", name: "Balanced", sub: "0.50 / 0.90", yellow: 0.50, red: 0.90 },
+    { id: "more", name: "Catch more", sub: "0.30 / 0.80", yellow: 0.30, red: 0.80 }
+  ];
+  const REVIEW = { confirmed: "Real incident", false: "False alarm", unsure: "Not sure" };
+  function applyTheme(t) {
+    document.documentElement.setAttribute("data-theme", t);
+    const b = document.getElementById("themeBtn");
+    if (b) { b.innerHTML = t === "dark" ? "☀" : "☾"; b.setAttribute("aria-label", t === "dark" ? "Switch to light mode" : "Switch to dark mode"); b.title = b.getAttribute("aria-label"); }
+  }
+  applyTheme(store.get("theme", null) || (window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"));
+  document.getElementById("themeBtn").addEventListener("click", () => {
+    const t = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
+    applyTheme(t); store.set("theme", t); toast(t === "dark" ? "Dark mode on" : "Light mode on");
+  });
   const badge = (lv) => `<span class="badge lv-${lv}"><span aria-hidden="true">${LV[lv].icon}</span> ${lv}</span>`;
 
   function toast(msg) {
@@ -44,7 +64,7 @@
 
   // ------------------------------------------------------------------ state (dashboard)
   const state = {
-    run: null, th: null, sel: null, tab: "scores", filter: { RED: true, YELLOW: true, GREEN: true }
+    run: null, th: null, sel: null, tab: "scores", filter: { RED: true, YELLOW: true, GREEN: true }, play: null, review: {}
   };
   function loadDemo() {
     const d = S.demo;
@@ -54,8 +74,10 @@
         fire: false, smoke: false, zone: false, note: w.note || "" }))
     };
     state.th = { yellow: d.thresholds.yellow, red: d.thresholds.red, crowd: d.crowdLimit };
-    state.sel = null;
+    state.sel = null; stopPlay();
+    state.review = store.get("review." + state.run.name, {});
   }
+  function stopPlay() { if (state.play) { clearInterval(state.play.timer); state.play = null; } }
   loadDemo();
 
   // ------------------------------------------------------------------ router
@@ -63,6 +85,7 @@
   function route() {
     const key = (location.hash.replace(/^#\/?/, "").split("?")[0]) || "";
     const page = routes()[key] || home;
+    stopPlay(); endTour();
     const main = $("#main");
     main.innerHTML = `<div class="fade-in">${page.render()}</div>`;
     page.mount && page.mount();
@@ -156,7 +179,7 @@
   </div>
 </div></section>
 
-<section class="section" style="background:#fff;border-top:1px solid var(--line);border-bottom:1px solid var(--line)"><div class="wrap">
+<section class="section" style="background:var(--band);border-top:1px solid var(--line);border-bottom:1px solid var(--line)"><div class="wrap">
   <span class="eyebrow">How it works</span>
   <h2>Four steps, every five seconds</h2>
   <p class="lead" style="margin-bottom:26px">The video is cut into 5-second windows. Each window goes through the same four steps.</p>
@@ -215,6 +238,10 @@
     <hr class="divider">
     <div class="step"><span class="n">2</span><span class="t">Alert sensitivity</span></div>
     <p class="hint">When a 5-second window becomes YELLOW or RED.</p>
+    <div class="presets" role="group" aria-label="Sensitivity presets" id="presets">
+      ${PRESETS.map((p) => `<button data-p="${p.id}"><b>${p.name}</b>${p.sub}</button>`).join("")}
+    </div>
+    <details><summary class="small" style="cursor:pointer;font-weight:600;margin-bottom:6px">Fine-tune with sliders</summary>
     <div class="field">
       <label for="thY"><span>▲ YELLOW from score</span><output id="thYo"></output></label>
       <input type="range" id="thY" min="0.05" max="0.95" step="0.05" aria-describedby="thYh">
@@ -227,7 +254,7 @@
     <div class="field">
       <label for="crowd"><span>Crowd limit (people in view)</span><output id="crowdo"></output></label>
       <input type="range" id="crowd" min="1" max="20" step="1">
-    </div>
+    </div></details>
     <div id="thErr" class="err" role="alert" hidden>RED must be higher than YELLOW.</div>
     <button class="btn btn-sm btn-ghost" id="resetTh" style="width:100%;justify-content:center;margin-top:4px">Reset to demo values (0.50 / 0.90 / 10)</button>
     <hr class="divider">
@@ -237,13 +264,15 @@
   <section aria-label="Results">
     <div class="topbar">
       <div><div class="t">Results · <span id="runName"></span></div><div class="s" id="runSub"></div></div>
-      <div class="pills"><span class="pill">● Scored offline</span><span class="pill">Privacy: whole frame pixelated</span><span class="pill">MViT-v2-S × 3</span></div>
+      <div class="pills"><button class="pill" id="tourBtn" style="cursor:pointer;color:#fff;font:inherit;font-size:.8rem">? Quick tour</button><span class="pill">● Scored offline</span><span class="pill">Privacy: whole frame pixelated</span><span class="pill">MViT-v2-S × 3</span></div>
     </div>
     <div id="verdict" aria-live="polite"></div>
     <div id="kpis" class="kpis"></div>
+    <div id="diff"></div>
     <div class="card">
-      <h3 style="margin-bottom:2px">Alert timeline</h3>
-      <div class="small muted">One block per 5-second window. Select a block for details; use ← → to move.</div>
+      <div class="tl-head"><div><h3 style="margin-bottom:2px">Alert timeline</h3>
+      <div class="small muted">One block per 5-second window. Select a block for details; use ← → to move.</div></div>
+      <button class="btn btn-sm btn-primary" id="playBtn">▶ Play as live</button></div>
       <div class="strip" id="strip" role="group" aria-label="Alert timeline"></div>
       <div class="axis" id="axis"></div>
       <div class="legend"><span><b style="background:${LV.GREEN.bar}"></b>✔ GREEN normal</span><span><b style="background:${LV.YELLOW.bar}"></b>▲ YELLOW check</span><span><b style="background:${LV.RED.bar}"></b>■ RED act now</span></div>
@@ -268,6 +297,12 @@
         dashUpdate();
       };
       [y, r, c].forEach((el) => el.addEventListener("input", sync));
+      $$("#presets button").forEach((b) => b.addEventListener("click", () => {
+        const p = PRESETS.find((q) => q.id === b.dataset.p); y.value = p.yellow; r.value = p.red; sync(); toast(`Preset: ${p.name}`);
+      }));
+      $("#playBtn").addEventListener("click", togglePlay);
+      $("#tourBtn").addEventListener("click", () => startTour(0));
+      if (!store.get("toured", false)) setTimeout(() => { if ($("#verdict") && !$("#tourOffer")) offerTour(); }, 500);
       $("#resetTh").addEventListener("click", () => { y.value = .5; r.value = .9; c.value = 10; sync(); toast("Thresholds reset to the demo values"); });
       $$(".tabs button").forEach((b) => b.addEventListener("click", () => { state.tab = b.dataset.tab; dashUpdate(); }));
       $(".tabs").addEventListener("keydown", (e) => {
@@ -289,41 +324,53 @@
   function scored() { return state.run.windows.map((w) => classify(w, state.th)); }
 
   function dashUpdate() {
-    const run = state.run, ws = scored(), n = ws.length, th = state.th;
+    const run = state.run, all = scored(), th = state.th;
+    const k = state.play ? state.play.k : all.length;
+    const ws = all.slice(0, k), n = ws.length, N = all.length;
     const cnt = { GREEN: 0, YELLOW: 0, RED: 0 }; ws.forEach((w) => cnt[w.level]++);
     const worst = ws.reduce((a, w) => (ORDER[w.level] > ORDER[a] ? w.level : a), "GREEN");
     const peak = ws.filter((w) => w.level === worst).sort((a, b) => b.fused - a.fused)[0];
     const L = LV[worst];
-    const dur = n ? ws[n - 1].t1 : 0;
+    const dur = N ? all[N - 1].t1 : 0;
+    $$("#presets button").forEach((b) => { const p = PRESETS.find((q) => q.id === b.dataset.p); b.setAttribute("aria-pressed", String(Math.abs(p.yellow - th.yellow) < 1e-9 && Math.abs(p.red - th.red) < 1e-9)); });
+    const pb = $("#playBtn"); if (pb) pb.innerHTML = state.play ? "■ Stop" : "▶ Play as live";
 
     $("#runName").textContent = run.name;
-    $("#runSub").textContent = `${run.title} · ${n} windows · ${mmss(dur)} analysed`;
+    $("#runSub").textContent = `${run.title} · ${N} windows · ${mmss(dur)} analysed`;
     $("#runInfo").innerHTML = `<table class="kv small"><tr><td class="muted">File</td><td>${esc(run.name)}</td></tr>
-      <tr><td class="muted">Analysed</td><td>${mmss(dur)} → ${n} windows</td></tr>
+      <tr><td class="muted">Analysed</td><td>${mmss(dur)} → ${N} windows</td></tr>
       ${run.camera ? `<tr><td class="muted">Camera</td><td>${esc(run.camera)}</td></tr>` : ""}
       ${run.isDemo ? `<tr><td class="muted">Computed</td><td>${S.demo.computeSeconds} s for 60 s of video</td></tr>` : ""}</table>
       <p class="small muted" style="margin:10px 0">${esc(run.source || "")}</p>`;
     $("#resetDemo").hidden = run.isDemo;
 
+    const alerts = all.filter((w) => w.level !== "GREEN"), done = alerts.filter((w) => state.review[w.i]).length;
+    const prog = alerts.length ? `<div class="small" style="margin-top:6px">Operator review: <b>${done} of ${alerts.length}</b> alerts checked${done < alerts.length ? " · open a YELLOW or RED window to review it" : " ✔"}</div>` : "";
     let text;
-    if (worst !== "GREEN") {
+    if (state.play) {
+      text = n ? `<span class="live-dot" aria-hidden="true"></span>Playing as live (5× speed) · now at ${mmss(ws[n - 1].t1)} of ${mmss(dur)}.` : "Starting…";
+    } else if (worst !== "GREEN") {
       text = `Strongest alert at <b>${mmss(peak.t0)}–${mmss(peak.t1)}</b> · ${peak.p >= peak.w ? "violence" : "weapon"} score ${f2(peak.fused)}. Reason: ${esc(peak.reasons.join(" + "))}.`;
     } else text = "No window crossed the YELLOW threshold.";
     $("#verdict").innerHTML = `<div class="verdict" style="background:${L.bg};border-color:${L.bar};color:${L.fg}">
       <div class="vi" style="background:${L.bar}" aria-hidden="true">${L.icon}</div>
-      <div><div class="vt">${worst} · ${L.word}</div><div>${text}</div><div class="vtodo">What to do: ${L.todo}</div></div></div>`;
+      <div><div class="vt">${worst} · ${L.word}</div><div>${text}</div><div class="vtodo">What to do: ${L.todo}</div>${state.play ? "" : prog}</div></div>`;
 
     const pct = (k) => `${Math.round((100 * cnt[k]) / Math.max(n, 1))}% of windows`;
+    const base = all.map((w) => classify(w, { yellow: S.demo.thresholds.yellow, red: S.demo.thresholds.red, crowd: S.demo.crowdLimit }));
+    const bc = { GREEN: 0, YELLOW: 0, RED: 0 }; base.forEach((w) => bc[w.level]++);
+    const changed = !state.play && (bc.YELLOW !== cnt.YELLOW || bc.RED !== cnt.RED || th.yellow !== S.demo.thresholds.yellow || th.red !== S.demo.thresholds.red || th.crowd !== S.demo.crowdLimit);
+    $("#diff").innerHTML = changed ? `<div class="diff" role="status">Compared with the default settings (0.50 / 0.90 / 10): <b>YELLOW ${bc.YELLOW} → ${cnt.YELLOW}</b>, <b>RED ${bc.RED} → ${cnt.RED}</b>. ${cnt.YELLOW + cnt.RED > bc.YELLOW + bc.RED ? "More alerts: fewer misses, but more for the operator to check." : cnt.YELLOW + cnt.RED < bc.YELLOW + bc.RED ? "Fewer alerts: less work, but a real incident may be missed." : "Same number of alerts."}</div>` : "";
     $("#kpis").innerHTML = `
-      <div class="kpi"><div class="l">Windows analysed</div><div class="v">${n}</div><div class="s">${mmss(dur)} of video</div></div>
+      <div class="kpi"><div class="l">Windows analysed</div><div class="v">${n}${state.play ? `<span class="small muted"> / ${N}</span>` : ""}</div><div class="s">${mmss(dur)} of video</div></div>
       <div class="kpi" style="border-left:5px solid ${LV.GREEN.bar}"><div class="l">✔ GREEN · normal</div><div class="v">${cnt.GREEN}</div><div class="s">${pct("GREEN")}</div></div>
       <div class="kpi" style="border-left:5px solid ${LV.YELLOW.bar}"><div class="l">▲ YELLOW · check</div><div class="v">${cnt.YELLOW}</div><div class="s">${pct("YELLOW")}</div></div>
       <div class="kpi" style="border-left:5px solid ${LV.RED.bar}"><div class="l">■ RED · act now</div><div class="v">${cnt.RED}</div><div class="s">${pct("RED")}</div></div>`;
 
-    $("#strip").innerHTML = ws.map((w) => `<button class="cell" style="background:${LV[w.level].bar}" data-i="${w.i}"
+    $("#strip").innerHTML = all.map((w) => w.i >= n ? `<button class="cell pending" disabled aria-label="${mmss(w.t0)} not analysed yet"></button>` : `<button class="cell${state.play && w.i === n - 1 ? " now" : ""}" style="background:${LV[w.level].bar}" data-i="${w.i}"
         aria-pressed="${state.sel === w.i}" aria-label="${mmss(w.t0)} to ${mmss(w.t1)}, ${w.level}, violence ${f2(w.p)}, weapon ${f2(w.w)}"
         title="${mmss(w.t0)}–${mmss(w.t1)} · ${w.level} · violence ${f3(w.p)} · weapon ${f3(w.w)}">${w.level !== "GREEN" ? LV[w.level].icon : ""}</button>`).join("");
-    $$("#strip .cell").forEach((b) => {
+    $$("#strip .cell:not(.pending)").forEach((b) => {
       b.addEventListener("click", () => selectWin(+b.dataset.i));
       b.addEventListener("keydown", (e) => {
         if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
@@ -337,23 +384,77 @@
     $$(".tabs button").forEach((b) => { const on = b.dataset.tab === state.tab; b.setAttribute("aria-selected", on); b.tabIndex = on ? 0 : -1; });
     const pane = $("#pane");
     pane.setAttribute("aria-labelledby", "tab-" + state.tab);
-    if (state.tab === "scores") { pane.innerHTML = chartHtml(ws, th); mountChart(ws); }
+    if (state.tab === "scores") { pane.innerHTML = chartHtml(ws, th, N); mountChart(ws); }
     else if (state.tab === "moment") pane.innerHTML = detailHtml(ws, peak);
     else { pane.innerHTML = logHtml(ws); mountLog(ws); }
   }
 
-  function selectWin(i) { state.sel = i; if (state.tab === "scores") state.tab = "moment"; dashUpdate(); }
+  function togglePlay() {
+    if (state.play) { stopPlay(); dashUpdate(); toast("Playback stopped"); return; }
+    state.sel = null; state.tab = "scores";
+    state.play = { k: 0, timer: null };
+    const tick = () => {
+      if (!state.play) return;
+      state.play.k++;
+      const all = scored(), w = all[state.play.k - 1];
+      dashUpdate();
+      if (w && ORDER[w.level] > 0) {
+        toast(`${LV[w.level].icon} ${w.level} at ${mmss(w.t0)}–${mmss(w.t1)}: ${w.reasons.join(" + ")}`);
+        const v = $("#verdict .verdict"); v && v.classList.add("flash");
+      }
+      if (state.play.k >= all.length) { stopPlay(); setTimeout(() => { if ($("#strip")) { dashUpdate(); toast("Playback finished"); } }, 900); }
+    };
+    state.play.timer = setInterval(tick, 1000); tick();
+  }
+  function setReview(i, v) {
+    if (state.review[i] === v) delete state.review[i]; else state.review[i] = v;
+    store.set("review." + state.run.name, state.review); dashUpdate();
+    toast(state.review[i] ? `Saved: ${REVIEW[v]}` : "Review cleared");
+  }
+  const TOUR = [
+    { sel: "#verdict", t: "The verdict", d: "The most important answer first: the highest alert level, when it happened, why, and what to do." },
+    { sel: "#strip", t: "The timeline", d: "One block per 5 seconds of video. Colour, icon and word show the level. Select a block to see its details." },
+    { sel: "#presets", t: "Alert sensitivity", d: "Pick how sensitive the alerts are. Each site chooses its own setting from its own cameras' footage." },
+    { sel: "#playBtn", t: "Play as live", d: "Watch the alerts appear window by window, the way an operator would see them on a live camera." },
+    { sel: ".tabs", t: "Details and review", d: "See the scores, check each alert, mark it as a real incident or a false alarm, and download the event log." }
+  ];
+  let tourI = -1;
+  function offerTour() {
+    const box = document.createElement("div");
+    box.className = "card tour-offer fade-in"; box.id = "tourOffer";
+    box.innerHTML = `<div><b>New here?</b> <span class="muted">Take a 30-second tour of the dashboard.</span></div><div style="display:flex;gap:8px"><button class="btn btn-sm btn-ghost" id="tourNo">No thanks</button><button class="btn btn-sm btn-primary" id="tourYes">Start tour</button></div>`;
+    $("#verdict").before(box);
+    $("#tourYes").onclick = () => { box.remove(); startTour(0); };
+    $("#tourNo").onclick = () => { box.remove(); store.set("toured", true); };
+  }
+  function startTour(i) {
+    endTour(); const off = $("#tourOffer"); off && off.remove();
+    if (i >= TOUR.length) { store.set("toured", true); toast("Tour finished. Press “? Quick tour” to see it again."); return; }
+    const st = TOUR[i], el = $(st.sel); if (!el) return; tourI = i;
+    el.classList.add("tour-focus"); el.scrollIntoView({ block: "center" });
+    const pop = document.createElement("div"); pop.className = "tour-pop"; pop.id = "tourPop"; pop.setAttribute("role", "dialog"); pop.setAttribute("aria-label", st.t);
+    pop.innerHTML = `<div class="tp-step">Step ${i + 1} of ${TOUR.length}</div><h4>${st.t}</h4><p>${st.d}</p><div class="tp-btns"><button class="btn btn-sm btn-ghost" id="tpSkip">Skip tour</button><button class="btn btn-sm btn-primary" id="tpNext">${i === TOUR.length - 1 ? "Finish" : "Next →"}</button></div>`;
+    document.body.appendChild(pop);
+    const place = () => { if (!pop.isConnected) return; const r = el.getBoundingClientRect(); pop.style.top = (r.bottom + window.scrollY + 12) + "px"; pop.style.left = Math.min(Math.max(16, r.left + window.scrollX), window.innerWidth - pop.offsetWidth - 16) + "px"; };
+    place(); setTimeout(place, 300);
+    $("#tpNext").onclick = () => startTour(i + 1); $("#tpSkip").onclick = () => { endTour(); store.set("toured", true); };
+    $("#tpNext").focus({ preventScroll: true });
+  }
+  function endTour() { $$(".tour-focus").forEach((e) => e.classList.remove("tour-focus")); const p = document.getElementById("tourPop"); p && p.remove(); tourI = -1; }
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && tourI >= 0) { endTour(); store.set("toured", true); } });
+
+  function selectWin(i) { stopPlay(); state.sel = i; if (state.tab === "scores") state.tab = "moment"; dashUpdate(); }
 
   // ---- score chart (SVG)
-  function chartHtml(ws, th) {
-    const W = 860, H = 340, m = { l: 46, r: 110, t: 20, b: 44 }, iw = W - m.l - m.r, ih = H - m.t - m.b, n = ws.length;
+  function chartHtml(ws, th, N) {
+    const W = 860, H = 340, m = { l: 46, r: 110, t: 20, b: 44 }, iw = W - m.l - m.r, ih = H - m.t - m.b, n = N || ws.length;
     const x = (i) => m.l + (n === 1 ? iw / 2 : (i * iw) / (n - 1)), y = (v) => m.t + (1 - v) * ih;
     const band = (a, b, col) => `<rect x="${m.l}" y="${y(b)}" width="${iw}" height="${y(a) - y(b)}" fill="${col}" opacity=".13"/>`;
-    const line = (key, col, dash) => `<polyline fill="none" stroke="${col}" stroke-width="2.6" ${dash ? 'stroke-dasharray="7 5"' : ""} points="${ws.map((w, i) => `${x(i)},${y(w[key])}`).join(" ")}"/>`;
-    const dots = (key, col) => ws.map((w, i) => `<circle cx="${x(i)}" cy="${y(w[key])}" r="4.5" fill="${col}" stroke="#fff" stroke-width="1.5"/>`).join("");
+    const line = (key, col, dash) => `<polyline fill="none" style="stroke:${col}" stroke-width="2.6" ${dash ? 'stroke-dasharray="7 5"' : ""} points="${ws.map((w, i) => `${x(i)},${y(w[key])}`).join(" ")}"/>`;
+    const dots = (key, col) => ws.map((w, i) => `<circle cx="${x(i)}" cy="${y(w[key])}" r="4.5" style="fill:${col};stroke:var(--card)" stroke-width="1.5"/>`).join("");
     const step = n > 24 ? Math.ceil(n / 12) : 1;
-    const xt = ws.map((w, i) => (i % step === 0 ? `<text x="${x(i)}" y="${H - m.b + 20}" text-anchor="middle" font-size="12" fill="#5B6472">${mmss(w.t0)}</text>` : "")).join("");
-    const yt = [0, .25, .5, .75, 1].map((v) => `<line x1="${m.l}" x2="${m.l + iw}" y1="${y(v)}" y2="${y(v)}" stroke="#E3E7EE"/><text x="${m.l - 8}" y="${y(v) + 4}" text-anchor="end" font-size="12" fill="#5B6472">${v.toFixed(2)}</text>`).join("");
+    const xt = ws.map((w, i) => (i % step === 0 ? `<text x="${x(i)}" y="${H - m.b + 20}" text-anchor="middle" font-size="12" class="ax-t">${mmss(w.t0)}</text>` : "")).join("");
+    const yt = [0, .25, .5, .75, 1].map((v) => `<line x1="${m.l}" x2="${m.l + iw}" y1="${y(v)}" y2="${y(v)}" class="grid-l"/><text x="${m.l - 8}" y="${y(v) + 4}" text-anchor="end" font-size="12" class="ax-t">${v.toFixed(2)}</text>`).join("");
     const sel = state.sel != null ? `<rect x="${x(state.sel) - Math.max(6, iw / Math.max(n - 1, 1) / 2)}" y="${m.t}" width="${Math.max(12, iw / Math.max(n - 1, 1))}" height="${ih}" fill="#3949AB" opacity=".08"/>` : "";
     return `<div class="card"><h3 style="margin-bottom:2px">Scores per window</h3>
       <div class="small muted" style="margin-bottom:10px">Shaded zones show where a window becomes GREEN, YELLOW or RED. Hover or tap a point; select it to see details.</div>
@@ -362,10 +463,10 @@
         ${yt}${sel}
         <line x1="${m.l}" x2="${m.l + iw}" y1="${y(th.yellow)}" y2="${y(th.yellow)}" stroke="#B07A00" stroke-dasharray="4 4"/>
         <line x1="${m.l}" x2="${m.l + iw}" y1="${y(th.red)}" y2="${y(th.red)}" stroke="#C62828" stroke-dasharray="4 4"/>
-        <text x="${m.l + iw + 8}" y="${y(th.red) + 4}" font-size="12" font-weight="700" fill="#8E1B12">■ RED ${f2(th.red)}</text>
-        <text x="${m.l + iw + 8}" y="${y(th.yellow) + 4}" font-size="12" font-weight="700" fill="#7A4F01">▲ YELLOW ${f2(th.yellow)}</text>
-        ${line("w", "#1E3A8A", true)}${line("p", "#C62828")}${dots("w", "#1E3A8A")}${dots("p", "#C62828")}
-        ${xt}<text x="${m.l + iw / 2}" y="${H - 4}" text-anchor="middle" font-size="12" fill="#5B6472">window start (min:s)</text>
+        <text x="${m.l + iw + 8}" y="${y(th.red) + 4}" font-size="12" font-weight="700" style="fill:var(--r-fg)">■ RED ${f2(th.red)}</text>
+        <text x="${m.l + iw + 8}" y="${y(th.yellow) + 4}" font-size="12" font-weight="700" style="fill:var(--y-fg)">▲ YELLOW ${f2(th.yellow)}</text>
+        ${line("w", "var(--wcol)", true)}${line("p", "var(--pcol)")}${dots("w", "var(--wcol)")}${dots("p", "var(--pcol)")}
+        ${xt}<text x="${m.l + iw / 2}" y="${H - 4}" text-anchor="middle" font-size="12" class="ax-t">window start (min:s)</text>
         <g id="hit">${ws.map((w, i) => `<rect data-i="${i}" x="${x(i) - Math.max(8, iw / Math.max(n - 1, 1) / 2)}" y="${m.t}" width="${Math.max(16, iw / Math.max(n - 1, 1))}" height="${ih}" fill="transparent" style="cursor:pointer"/>`).join("")}</g>
       </svg><div class="tip" id="tip"></div></div>
       <div class="legend"><span><svg width="26" height="10" aria-hidden="true"><line x1="0" x2="26" y1="5" y2="5" stroke="#C62828" stroke-width="3"/></svg> Violence score (MViT-v2-S, mean of 3 models)</span>
@@ -415,7 +516,10 @@
           <tr><td class="muted">Why</td><td>${esc(w.reasons.join(" + ") || "below YELLOW")}</td></tr>
         </table>
         <p style="margin:14px 0 0;font-weight:700;color:${L.fg}">What to do: ${L.todo}</p>
-        ${w.note ? `<p class="note small" style="margin-top:12px"><b>Checked by a person:</b> ${esc(w.note)}</p>` : ""}
+        ${w.level !== "GREEN" ? `<div style="margin-top:14px"><div class="small" style="font-weight:700">Operator review: what did you see?</div>
+          <div class="review" role="group" aria-label="Operator review">${Object.entries(REVIEW).map(([k, v]) => `<button data-v="${k}" aria-pressed="${state.review[w.i] === k}">${k === "confirmed" ? "■" : k === "false" ? "✔" : "?"} ${v}</button>`).join("")}</div>
+          <div class="small muted" style="margin-top:6px">Saved in this browser only. SentinelAI suggests; you decide.</div></div>` : ""}
+        ${w.note ? `<p class="note small" style="margin-top:12px"><b>Researcher's note:</b> ${esc(w.note)}</p>` : ""}
       </div></div>`;
   }
 
@@ -424,8 +528,8 @@
     const rows = ws.filter((w) => state.filter[w.level]);
     return `<div class="chips" role="group" aria-label="Filter levels">${["RED", "YELLOW", "GREEN"].map((k) => `<button class="chip" data-k="${k}" aria-pressed="${state.filter[k]}">${LV[k].icon} ${k} (${ws.filter((w) => w.level === k).length})</button>`).join("")}
       <button class="btn btn-sm btn-ghost" id="dl" style="margin-left:auto">⬇ Download CSV</button></div>
-      <div class="table-wrap"><table class="log"><thead><tr><th scope="col">#</th><th scope="col">Time</th><th scope="col">Level</th><th scope="col">Violence</th><th scope="col">Weapon</th><th scope="col">People</th><th scope="col">Reason</th></tr></thead>
-      <tbody>${rows.map((w) => `<tr data-i="${w.i}" tabindex="0"><td>${w.i + 1}</td><td>${mmss(w.t0)}–${mmss(w.t1)}</td><td>${badge(w.level)}</td><td>${f3(w.p)}</td><td>${f3(w.w)}</td><td>${ppl(w.people)}</td><td>${esc(w.reasons.join(" + ") || "–")}</td></tr>`).join("") || `<tr><td colspan="7" class="muted">No windows at the selected levels.</td></tr>`}</tbody></table></div>`;
+      <div class="table-wrap"><table class="log"><thead><tr><th scope="col">#</th><th scope="col">Time</th><th scope="col">Level</th><th scope="col">Violence</th><th scope="col">Weapon</th><th scope="col">People</th><th scope="col">Reason</th><th scope="col">Review</th></tr></thead>
+      <tbody>${rows.map((w) => `<tr data-i="${w.i}" tabindex="0"><td>${w.i + 1}</td><td>${mmss(w.t0)}–${mmss(w.t1)}</td><td>${badge(w.level)}</td><td>${f3(w.p)}</td><td>${f3(w.w)}</td><td>${ppl(w.people)}</td><td>${esc(w.reasons.join(" + ") || "–")}</td><td>${state.review[w.i] ? `<span class="rv">${REVIEW[state.review[w.i]]}</span>` : (w.level !== "GREEN" ? `<span class="small muted">to review</span>` : "")}</td></tr>`).join("") || `<tr><td colspan="8" class="muted">No windows at the selected levels.</td></tr>`}</tbody></table></div>`;
   }
   function mountLog(ws) {
     $$(".chip").forEach((c) => c.addEventListener("click", () => { state.filter[c.dataset.k] = !state.filter[c.dataset.k]; dashUpdate(); }));
@@ -434,8 +538,8 @@
       tr.addEventListener("click", go); tr.addEventListener("keydown", (e) => e.key === "Enter" && go());
     });
     $("#dl").addEventListener("click", () => {
-      const head = "window,t_start,t_end,level,p_violence,w_weapon,fused,people,reasons\n";
-      const body = ws.map((w) => [w.i, w.t0, w.t1, w.level, w.p, w.w, f2(w.fused), w.people, `"${w.reasons.join("+")}"`].join(",")).join("\n");
+      const head = "window,t_start,t_end,level,p_violence,w_weapon,fused,people,reasons,operator_review\n";
+      const body = ws.map((w) => [w.i, w.t0, w.t1, w.level, w.p, w.w, f2(w.fused), w.people ?? "", `"${w.reasons.join("+")}"`, state.review[w.i] || ""].join(",")).join("\n");
       const a = document.createElement("a");
       a.href = URL.createObjectURL(new Blob([head + body], { type: "text/csv" }));
       a.download = state.run.name.replace(/\.[^.]+$/, "") + "_events.csv"; a.click();
@@ -453,7 +557,17 @@
       const k = 0.78 + rnd() * 0.4; g.fillStyle = `rgb(${base.map((v) => Math.min(255, v * k) | 0)})`; g.fillRect(xx, yy, 1, 1);
     }
   };
-  const obs = new MutationObserver(() => { drawMosaic(); bindDetailNav(); });
+  const obs = new MutationObserver(() => { drawMosaic(); bindDetailNav(); bindReview(); });
+  function bindReview() {
+    $$(".review button").forEach((b) => {
+      if (b._b) return; b._b = true;
+      b.addEventListener("click", () => {
+        const ws = scored(); const worst = ws.reduce((a, w) => (ORDER[w.level] > ORDER[a] ? w.level : a), "GREEN");
+        const i = state.sel != null ? state.sel : ws.filter((w) => w.level === worst).sort((a, c) => c.fused - a.fused)[0].i;
+        state.sel = i; setReview(i, b.dataset.v);
+      });
+    });
+  }
   obs.observe(document.getElementById("main"), { childList: true, subtree: true });
   function bindDetailNav() {
     const p = $("#prevW"), n = $("#nextW"); if (!p || p._b) return; p._b = true;
@@ -500,11 +614,11 @@
     ${mod(ICON.fire, "Fire and smoke", "A second detector looks for flames and smoke.", [["Model", "YOLO11s on D-Fire"], ["mAP@50", "0.780"], ["Rule", "fire → RED, smoke → YELLOW"]])}
     ${mod(ICON.people, "People count", "Counts people in each frame and takes the median of 16 frames.", [["Model", "person detector"], ["Use", "crowd limit per site"], ["Status", "rule built, not yet validated"]])}
     ${mod(ICON.zone, "Restricted zone", "Raises an alert when someone stays inside a zone drawn by the site.", [["Trigger", "feet inside for 8 of 16 frames"], ["Ends", "after 2 empty windows"], ["Status", "rule built, not yet validated"]])}
-    <div class="card" style="background:var(--accent-bg);border-color:#C5CAE9"><div class="icon-chip" style="background:#fff">${ICON.info}</div><h3>Why 5-second windows?</h3><p class="small" style="margin:0">Five seconds is long enough to see an action, and short enough to warn quickly. The result is ready about 0.3 s after each window ends on one RTX 3050 GPU; with all detectors and video writing, 60 s of video took 41 s.</p></div>
+    <div class="card" style="background:var(--accent-bg);border-color:#C5CAE9"><div class="icon-chip" style="background:var(--card)">${ICON.info}</div><h3>Why 5-second windows?</h3><p class="small" style="margin:0">Five seconds is long enough to see an action, and short enough to warn quickly. The result is ready about 0.3 s after each window ends on one RTX 3050 GPU; with all detectors and video writing, 60 s of video took 41 s.</p></div>
   </div>
 </div></section>
 
-<section class="section" style="background:#fff;border-top:1px solid var(--line);border-bottom:1px solid var(--line)"><div class="wrap">
+<section class="section" style="background:var(--band);border-top:1px solid var(--line);border-bottom:1px solid var(--line)"><div class="wrap">
   <h2>The alert rule</h2>
   <p class="lead">The violence and weapon scores are combined by taking the higher one. Fixed rules then set the level. The same rule runs in the SentinelAI software and in the dashboard on this site.</p>
   <div class="grid g3" style="margin-top:22px">
@@ -536,7 +650,7 @@
   <div class="card"><div class="icon-chip">${ICON.shield}</div><h3>No identification</h3><p class="muted small" style="margin:0">No face recognition, no tracking of who someone is, no cloud upload. The local app only listens on the same computer.</p></div>
 </div></section>
 
-<section class="section" style="background:#fff;border-top:1px solid var(--line);border-bottom:1px solid var(--line)"><div class="wrap grid g2" style="gap:40px;align-items:start">
+<section class="section" style="background:var(--band);border-top:1px solid var(--line);border-bottom:1px solid var(--line)"><div class="wrap grid g2" style="gap:40px;align-items:start">
   <div>
     <h2>Does hiding people hurt accuracy?</h2>
     <p class="muted">We hid different parts of every test video and measured the change in the violence model's AUC. Hiding faces costs almost nothing, because on CCTV faces are small and rarely visible: only about 0.21 faces were found per person. Hiding whole bodies or the people themselves costs much more, because the action is in the body.</p>
@@ -566,6 +680,7 @@
       const lo = 0.5;
       const bar = (v, final) => `<div class="track"><div class="fill ${final ? "final" : ""}" style="width:${((v - lo) / (1 - lo)) * 100}%"></div></div>`;
       return `${pageHead("Research results", "Tested on cameras it had never seen", "SentinelAI was trained on four datasets and tested on five more, from cameras and places never used in training. Copies of the same video across datasets were searched for and removed before testing, so the models were not tested on clips they had already seen.")}
+<section class="section" style="padding-bottom:0"><div class="wrap"><div class="note"><b>What is AUC?</b> Take one random violent window and one random normal window. AUC is the chance that the model gives the violent one the higher score. <b>1.0</b> = always right, <b>0.5</b> = guessing. It does not depend on any one alert threshold.</div></div></section>
 <section class="section"><div class="wrap grid g2" style="gap:28px;align-items:start">
   <div class="card">
     <h3>Accuracy on UBI-Fights CCTV, step by step</h3>
@@ -585,7 +700,7 @@
   </div>
 </div></section>
 
-<section class="section" style="background:#fff;border-top:1px solid var(--line);border-bottom:1px solid var(--line)"><div class="wrap">
+<section class="section" style="background:var(--band);border-top:1px solid var(--line);border-bottom:1px solid var(--line)"><div class="wrap">
   <h2>Honest findings</h2>
   <p class="lead">Good research reports what did not work as clearly as what did.</p>
   <div class="grid g3" style="margin-top:20px">
