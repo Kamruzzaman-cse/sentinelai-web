@@ -135,7 +135,6 @@
       return `
 <section class="hero"><div class="wrap hero-grid">
   <div>
-    <span class="eyebrow">Final Year Design Project · DIU</span>
     <h1>See trouble sooner.<br>Show no faces.</h1>
     <p class="lead">SentinelAI watches CCTV for violence, weapons, fire and crowds. It hides people's faces, explains why it raised an alert, and tells the operator what to do with three clear levels. A person always makes the final call.</p>
     <div class="hero-ctas">
@@ -731,7 +730,7 @@
     <table class="kv"><tr><td class="muted">Author</td><td>Md. Kamruzzaman Amit</td></tr>
     <tr><td class="muted">Supervisor</td><td>Ms. Nazmun Nessa Moon</td></tr>
     <tr><td class="muted">Department</td><td>CSE, Daffodil International University</td></tr>
-    <tr><td class="muted">Type</td><td>Final Year Design Project (thesis)</td></tr></table>
+    <tr><td class="muted">Type</td><td>Final Year Design Project (FYDP)</td></tr></table>
     <h3 style="margin-top:22px">Why this project</h3>
     <p class="muted small" style="margin:0">Violence harms people, and help often comes late because no one saw it happen. SentinelAI is built only to protect people: to help a human operator notice harm sooner, while respecting the privacy of everyone the camera sees.</p>
   </div>

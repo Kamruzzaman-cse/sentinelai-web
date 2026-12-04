@@ -1,7 +1,7 @@
 # SentinelAI · web interface
 
 Public web interface of **SentinelAI**, an explainable, privacy-preserving CCTV safety monitor
-(Final Year Design Project, Department of CSE, Daffodil International University, 2026).
+(Department of CSE, Daffodil International University, 2026).
 
 **Live site:** deployed on Vercel from this repository.
 

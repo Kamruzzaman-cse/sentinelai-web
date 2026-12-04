@@ -1,5 +1,5 @@
 /* SentinelAI web interface — data
-   Every number on this site comes from the SentinelAI thesis (FYDP, Daffodil International University, 2026)
+   Every number on this site comes from the SentinelAI thesis (Daffodil International University, 2026)
    and its experiment log. The demo run below is the end-to-end demo of Chapter 11 (log row 141):
    first 60 s of UBI-Fights test video F_176_1_0_0_0 (never used in training), 3 MViT-v2-S seeds,
    YELLOW 0.50 / RED 0.90, crowd limit 10, no restricted zone.
