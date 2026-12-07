@@ -64,7 +64,7 @@
 
   // ------------------------------------------------------------------ state (dashboard)
   const state = {
-    run: null, th: null, sel: null, tab: "scores", filter: { RED: true, YELLOW: true, GREEN: true }, play: null, review: {}
+    run: null, th: null, sel: null, tab: "scores", filter: { RED: true, YELLOW: true, GREEN: true }, play: null, review: {}, played: false, guideOff: store.get("guideOff", false)
   };
   function loadDemo() {
     const d = S.demo;
@@ -74,7 +74,7 @@
         fire: false, smoke: false, zone: false, note: w.note || "" }))
     };
     state.th = { yellow: d.thresholds.yellow, red: d.thresholds.red, crowd: d.crowdLimit };
-    state.sel = null; stopPlay();
+    state.sel = null; stopPlay(); state.played = false;
     state.review = store.get("review." + state.run.name, {});
   }
   function stopPlay() { if (state.play) { clearInterval(state.play.timer); state.play = null; } }
@@ -263,8 +263,9 @@
   <section aria-label="Results">
     <div class="topbar">
       <div><div class="t">Results · <span id="runName"></span></div><div class="s" id="runSub"></div></div>
-      <div class="pills"><button class="pill" id="tourBtn" style="cursor:pointer;color:#fff;font:inherit;font-size:.8rem">? Quick tour</button><span class="pill">● Scored offline</span><span class="pill">Privacy: whole frame pixelated</span><span class="pill">MViT-v2-S × 3</span></div>
+      <div class="pills"><button class="pill" id="guideBtn" style="cursor:pointer;color:#fff;font:inherit;font-size:.8rem">🧭 Step-by-step guide</button><button class="pill" id="tourBtn" style="cursor:pointer;color:#fff;font:inherit;font-size:.8rem">? Quick tour</button><span class="pill">● Scored offline</span><span class="pill">Privacy: whole frame pixelated</span><span class="pill">MViT-v2-S × 3</span></div>
     </div>
+    <div id="guide" aria-live="polite"></div>
     <div id="verdict" aria-live="polite"></div>
     <div id="kpis" class="kpis"></div>
     <div id="diff"></div>
@@ -301,6 +302,7 @@
       }));
       $("#playBtn").addEventListener("click", togglePlay);
       $("#tourBtn").addEventListener("click", () => startTour(0));
+      $("#guideBtn").addEventListener("click", () => { state.guideOff = false; store.set("guideOff", false); dashUpdate(); $("#guide").scrollIntoView({ block: "center", behavior: "smooth" }); });
       if (!store.get("toured", false)) setTimeout(() => { if ($("#verdict") && !$("#tourOffer")) offerTour(); }, 500);
       $("#resetTh").addEventListener("click", () => { y.value = .5; r.value = .9; c.value = 10; sync(); toast("Thresholds reset to the demo values"); });
       $$(".tabs button").forEach((b) => b.addEventListener("click", () => { state.tab = b.dataset.tab; dashUpdate(); }));
@@ -386,10 +388,11 @@
     if (state.tab === "scores") { pane.innerHTML = chartHtml(ws, th, N); mountChart(ws); }
     else if (state.tab === "moment") pane.innerHTML = detailHtml(ws, peak);
     else { pane.innerHTML = logHtml(ws); mountLog(ws); }
+    renderGuide(all);
   }
 
   function togglePlay() {
-    if (state.play) { stopPlay(); dashUpdate(); toast("Playback stopped"); return; }
+    if (state.play) { stopPlay(); state.played = true; dashUpdate(); toast("Playback stopped"); return; }
     state.sel = null; state.tab = "scores";
     state.play = { k: 0, timer: null };
     const tick = () => {
@@ -401,7 +404,7 @@
         toast(`${LV[w.level].icon} ${w.level} at ${mmss(w.t0)}–${mmss(w.t1)}: ${w.reasons.join(" + ")}`);
         const v = $("#verdict .verdict"); v && v.classList.add("flash");
       }
-      if (state.play.k >= all.length) { stopPlay(); setTimeout(() => { if ($("#strip")) { dashUpdate(); toast("Playback finished"); } }, 900); }
+      if (state.play.k >= all.length) { stopPlay(); state.played = true; setTimeout(() => { if ($("#strip")) { dashUpdate(); toast("Playback finished"); } }, 900); }
     };
     state.play.timer = setInterval(tick, 1000); tick();
   }
@@ -442,7 +445,53 @@
   function endTour() { $$(".tour-focus").forEach((e) => e.classList.remove("tour-focus")); const p = document.getElementById("tourPop"); p && p.remove(); tourI = -1; }
   document.addEventListener("keydown", (e) => { if (e.key === "Escape" && tourI >= 0) { endTour(); store.set("toured", true); } });
 
-  function selectWin(i) { stopPlay(); state.sel = i; if (state.tab === "scores") state.tab = "moment"; dashUpdate(); }
+
+  // ---- step-by-step guide: tells a first-time user which button to press next
+  function renderGuide(all) {
+    const box = $("#guide"); if (!box) return;
+    $$(".guide-pulse").forEach((e) => e.classList.remove("guide-pulse"));
+    if (state.guideOff) { box.innerHTML = ""; return; }
+    const alerts = all.filter((w) => w.level !== "GREEN");
+    const todo = alerts.filter((w) => !state.review[w.i]);
+    const selW = state.sel != null ? all[state.sel] : null;
+    let step, text, btn = "", act = null, target = null;
+    if (state.play) {
+      step = 1; text = "Watching the video as if it were live. A message pops up when an alert appears. Wait until it finishes, or press <b>■ Stop</b>.";
+      target = "#playBtn";
+    } else if (!state.played && !Object.keys(state.review).length) {
+      step = 1; text = "Start here: press <b>▶ Play as live</b> to watch the alerts arrive one by one, like a live camera.";
+      btn = "▶ Play now"; act = () => togglePlay(); target = "#playBtn";
+    } else if (!alerts.length) {
+      step = 4; text = "No alerts in this video, so there is nothing to check. Every window is GREEN.";
+    } else if (selW && selW.level !== "GREEN" && !state.review[selW.i]) {
+      step = 3; text = `You are looking at the alert at <b>${mmss(selW.t0)}–${mmss(selW.t1)}</b>. Read <b>Why</b> it was flagged, then decide: <b>Real incident</b>, <b>False alarm</b> or <b>Not sure</b>.`;
+      btn = "Show the decision buttons"; act = () => { const r = $(".review"); r && r.scrollIntoView({ block: "center", behavior: "smooth" }); }; target = ".review";
+    } else if (todo.length) {
+      const nx = todo[0], done = alerts.length - todo.length;
+      step = 2; text = done ? `Saved. <b>${done} of ${alerts.length}</b> alerts checked. Now open the next alert at <b>${mmss(nx.t0)}–${mmss(nx.t1)}</b>.`
+        : `<b>${alerts.length} alert${alerts.length > 1 ? "s" : ""}</b> need a look. Click the first ${LV[nx.level].icon} ${nx.level} block on the timeline (${mmss(nx.t0)}–${mmss(nx.t1)}).`;
+      btn = done ? "Next alert →" : "Open the first alert →";
+      act = () => { selectWin(nx.i); const pn = $("#pane"); pn && pn.scrollIntoView({ block: "start", behavior: "smooth" }); };
+      target = `#strip .cell[data-i="${nx.i}"]`;
+    } else if (state.tab !== "log") {
+      step = 4; text = `All <b>${alerts.length}</b> alerts are checked. Last step: save a record of your decisions in the <b>Event log</b>.`;
+      btn = "Open the Event log"; act = () => { state.tab = "log"; dashUpdate(); }; target = '.tabs [data-tab="log"]';
+    } else {
+      step = 4; text = "Press <b>⬇ Download CSV</b> to save every alert and your decision. You are done.";
+      btn = "⬇ Download CSV"; act = () => { const d = $("#dl"); d && d.click(); }; target = "#dl";
+    }
+    const dots = [1, 2, 3, 4].map((k) => `<span class="g-dot${k < step ? " done" : k === step ? " on" : ""}" aria-hidden="true"></span>`).join("");
+    const names = ["Watch", "Open an alert", "Decide", "Save"];
+    box.innerHTML = `<div class="guide" role="region" aria-label="Step-by-step guide">
+      <div class="g-head"><span class="g-dots">${dots}</span><span class="g-step">Step ${step} of 4 · ${names[step - 1]}</span>
+        <button class="g-close" id="gHide" aria-label="Hide the guide">Hide guide ✕</button></div>
+      <div class="g-row"><div class="g-text">${text}</div>${btn ? `<button class="btn btn-sm btn-primary" id="gAct">${btn}</button>` : ""}</div></div>`;
+    if (act) $("#gAct").onclick = act;
+    $("#gHide").onclick = () => { state.guideOff = true; store.set("guideOff", true); renderGuide(all); toast("Guide hidden. Press “🧭 Step-by-step guide” to show it again."); };
+    const t = target && $(target); t && t.classList.add("guide-pulse");
+  }
+
+  function selectWin(i) { stopPlay(); state.played = true; state.sel = i; if (state.tab === "scores") state.tab = "moment"; dashUpdate(); }
 
   // ---- score chart (SVG)
   function chartHtml(ws, th, N) {
